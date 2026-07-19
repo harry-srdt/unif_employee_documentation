@@ -1,5 +1,53 @@
 # Goods Receipt Note APIs
 
+Goods Receipt Note APIs capture physical receipt against an issued Purchase Order, separate accepted and rejected quantities, update PO receipt progress, and post accepted stock into inventory. The controller exposes **13 endpoints** under `/api/scm/goods-receipts`; receipt capture and inventory posting are intentionally separate transactions.
+
+!!! warning "Transaction boundary"
+    Creating a GRN records physical receipt and updates PO progress, but does not change stock. Posting the GRN creates stock balance and ledger effects. Supplier invoice matching, quality disposition, return-to-supplier and payment remain outside this controller.
+
+## Runtime Context
+
+| Concern | Implementation |
+|---|---|
+| Controller | `GrnController` |
+| Service | `GrnServiceImpl` |
+| Mapper | `GrnMapper` |
+| Base route | `/api/scm/goods-receipts` |
+| Numbering context | Module `INVENTORY`, transaction `GOODS_RECEIPT` |
+| GRN tables | `scm_grn_header`, `scm_grn_line`, `scm_grn_attachment`, `scm_grn_status_history` |
+| Upstream tables | Current-version PO header and active PO lines |
+| Inventory tables | `scm_stock_balance`, `scm_stock_ledger` |
+| Posting source codes | Transaction `RECEIPT`, source document `GRN` |
+| File namespace | `goods-receipts/{grnId}` |
+| Posted indicator | Derived from active GRN stock-ledger rows, not from GRN status |
+
+```mermaid
+flowchart TB
+    Client[SCM UI or API client] --> Controller[GrnController]
+    Controller --> Service[GrnServiceImpl]
+    Service --> Auth[GRN permission and BU access]
+    PO[Issued current PO and receivable lines] --> Service
+    Service --> GRN[(GRN header, lines and history)]
+    Service --> POStatus[PO receipt progress and history]
+    Service --> Location[Default item receipt location]
+    Service --> Balance[(Stock balance)]
+    Service --> Ledger[(Stock ledger)]
+    Service --> Storage[Configured attachment storage]
+    GRN --> Invoice[Supplier invoice matching]
+```
+
+## Recommended Caller Sequence
+
+1. List issued or partially received current-version POs.
+2. Fetch receivable lines immediately before constructing the receipt.
+3. Submit each PO line at most once with received, accepted and rejected quantities.
+4. Inspect the returned PO progress through PO APIs; GRN creation does not post inventory.
+5. Upload delivery challan, inspection or other support while the GRN is unposted.
+6. Request inventory-posting preview and resolve every warning.
+7. Post the GRN once; accepted quantities are sent to the configured default receipt locations.
+8. Verify `inventoryPostedFlag=Y`, stock ledger entries and stock-on-hand balances.
+9. Use the posted GRN in downstream supplier-invoice matching.
+
 ## Goods Receipt Note Permission Notes
 
 Goods Receipt Note APIs use `GrnController` with base path `/api/scm/goods-receipts`.
@@ -11,6 +59,9 @@ Goods Receipt Note APIs use `GrnController` with base path `/api/scm/goods-recei
 | Post GRN to inventory | `GRN_CREATE`; response reload also requires `GRN_VIEW` | Only active `RECEIVED` GRNs can be posted; UI enables the button only when preview checks pass. |
 | Upload/delete GRN attachments | `GRN_CREATE` | Allowed only while GRN is active, `RECEIVED`, and not yet inventory-posted. |
 | View/list/summary/history/preview/download | `GRN_VIEW` | Requires BU access to the GRN or supplied BU filter. |
+
+!!! warning "HTTP status and response envelope"
+    Create places `201` in `ApiResponse.status`, but the controller does not declare `(HttpStatus.CREATED)` and does not return `ResponseEntity`. The current HTTP response status is therefore `200 OK`. Clients should distinguish the HTTP status from the envelope status.
 
 Active menu evidence for `/inventory/goods-receipts` maps the page to `GRN_CREATE` and `GRN_VIEW`. Active role evidence shows Store Manager, Store Operator and SCM System Admin can create/post GRNs; finance, audit, invoice and inventory-auditor roles generally hold `GRN_VIEW` only.
 
@@ -689,6 +740,190 @@ Line request fields:
     - **Attachments:** Files are external; attachment metadata stores object keys and becomes immutable after posting.
     - **Dashboard:** Summary counts receivable POs, today receipts, pending posting and rejected lines with BU-aware aggregation.
 
+## Status And Effect Ownership
+
+| Event | Owning service | GRN effect | PO effect | Inventory effect |
+|---|---|---|---|---|
+| Create GRN | GRN | Creates active `RECEIVED` header and lines | Becomes `PARTIALLY_RECEIVED` or `FULLY_RECEIVED` | None |
+| Upload/delete attachment | GRN | Metadata and external file change while unposted | None | None |
+| Post inventory | GRN | Status remains `RECEIVED`; `POST_INVENTORY` history added | None | Accepted quantities update balances and create ledgers |
+| Read posted state | GRN | `inventoryPostedFlag=Y` when any active GRN ledger exists | None | Read-only derivation |
+| Supplier invoice matching | Payables | No GRN status change in this controller | None | None |
+
+!!! note "No GRN correction or cancellation API"
+    This controller has no update, cancel, deactivate, reverse-posting or delete endpoint. Once created, receipt quantities are immutable through this API. Once posted, stock effects cannot be reversed here. Operational correction therefore requires a separately controlled adjustment or future reversal workflow.
+
+## Receipt Quantity Contract
+
+```text
+receivedQuantity > 0
+acceptedQuantity >= 0
+rejectedQuantity >= 0
+acceptedQuantity + rejectedQuantity = receivedQuantity
+receivedQuantity <= current PO-line pending quantity
+
+previouslyReceived = sum(receivedQuantity from active, non-cancelled GRNs)
+pendingQuantity = orderedQuantity - previouslyReceived
+```
+
+- PO progress is based on **received quantity**, not accepted quantity. Rejected units consume PO pending quantity and can contribute to `FULLY_RECEIVED`.
+- Rejected quantity never enters inventory during posting.
+- `rejectionReason` remains optional even when rejected quantity is positive.
+- `grnDate` defaults to today but is not validated against PO date, current date or another accounting period.
+- A receipt may contain only rejected quantity. It can be created, but inventory posting then fails because no accepted quantity exists.
+- The service copies item, UOM and ordered quantity from the selected PO line; clients cannot override them.
+- Receipt quantities use the submitted decimal values directly during capture; posting normalizes inventory quantities to scale 4.
+
+!!! danger "Duplicate line and concurrent receipt risk"
+    The service does not reject the same `poLineId` appearing more than once in one request, and `scm_grn_line` has no unique constraint on `(grn_id, po_line_id)`. Each duplicate is checked independently against the same pending quantity, so their sum can exceed pending quantity. Concurrent GRN creation for the same PO line has a similar read-before-write race. Clients must de-duplicate lines and serialize receipt capture per PO until backend locking and aggregate validation are added.
+
+## PO Progress Semantics
+
+After every GRN creation, the service counts all active PO lines and identifies lines whose cumulative active, non-cancelled **received** quantity is at least ordered quantity.
+
+- If every active PO line is fully received, PO becomes `FULLY_RECEIVED`.
+- Otherwise PO becomes `PARTIALLY_RECEIVED`, even when only one line was submitted.
+- The GRN service writes PO status-history action `RECEIVE` only when PO status actually changes.
+- PO progress is updated during receipt capture, before inventory posting. A PO can therefore be fully received while one or more GRNs remain unposted.
+
+## Posting Readiness And Location Resolution
+
+```mermaid
+flowchart TB
+    Preview[Request posting preview] --> Active{GRN active and RECEIVED?}
+    Active -->|no| Warn[readyToPost false with warnings]
+    Active -->|yes| Posted{Any active GRN ledger?}
+    Posted -->|yes| Warn
+    Posted -->|no| Accepted{Accepted lines exist?}
+    Accepted -->|no| Warn
+    Accepted -->|yes| Location{Exactly one default receipt location per item?}
+    Location -->|no| Warn
+    Location -->|yes| Ready[readyToPost true]
+    Ready --> Post[Post inventory command revalidates all conditions]
+```
+
+A valid default location requires:
+
+- active item-location row with `default_receipt_flag=Y` and status `ACTIVE`;
+- item belonging to the GRN business unit;
+- active warehouse;
+- active sub-inventory with `receivable_flag=Y`;
+- optional locator that is active when present.
+
+Exactly one matching location is required for every accepted item. The posting request has no warehouse, sub-inventory or locator override. The preview exposes the resolved location and count, but it does not reserve that configuration; posting re-queries it and can fail if setup changes after preview.
+
+## Inventory Valuation Contract
+
+For each accepted line, receipt cost is the persisted PO-line `unit_price`. PO tax, header charges, discounts and landed-cost allocation are not included.
+
+```text
+transactionValue = acceptedQuantity * poLineUnitPrice
+quantityAfter = quantityBefore + acceptedQuantity
+stockValueAfter = stockValueBefore + transactionValue
+averageCostAfter = stockValueAfter / quantityAfter
+```
+
+| Stored measure | Scale and rounding |
+|---|---|
+| Quantity before/change/after | Scale 4, `HALF_UP` |
+| Transaction and stock value | Scale 4, `HALF_UP` |
+| Unit and average cost | Scale 6, `HALF_UP` |
+
+The stock ledger stores transaction number, item and location, quantity/value change, and before/after quantity, average cost and stock value. Department and room are null for GRN receipts. Existing stock balance is selected `FOR UPDATE` before recalculation.
+
+!!! warning "Cost boundary"
+    Weighted average uses the existing stored stock value plus PO base unit price. It is not a tax-inclusive or landed-cost valuation. Any later freight, tax or invoice variance capitalization requires a separate valuation design and is outside the current scope.
+
+## Posting Idempotency And Concurrency
+
+The service checks for an active GRN ledger before posting and checks each accepted line again. In a normal serial request, a second post returns `409 Conflict`. All balance and ledger mutations run in one database transaction, so a failure on any accepted line rolls back the whole posting.
+
+However, there is no unique stock-ledger constraint for `(source_document_type_code, source_document_line_id)` and no explicit GRN row lock. Two concurrent post requests can both pass the pre-check. Existing balance rows are locked, but creation of a new balance relies on the stock-balance unique key; nullable locator keys also need careful database testing because MySQL permits multiple nulls in unique indexes. Clients must disable repeated posting and serialize the command per GRN.
+
+## Response And Derived-Field Semantics
+
+- `inventoryPostedFlag` is derived each time from active stock ledger rows. GRN status remains `RECEIVED` before and after posting.
+- `previouslyReceivedQuantity` and `pendingQuantity` are populated by the receivable-PO-lines query. Normal saved-GRN detail lines are loaded from `scm_grn_line` and may return those two derived fields as null.
+- Posting preview contains accepted lines only. Rejected-only lines do not appear.
+- `readyToPost` means the current preview has no warnings; it is not a transactional guarantee.
+- Status history is reverse chronological and currently contains `CREATE` and `POST_INVENTORY`.
+
+## Authorization And Query Semantics
+
+| Operation | Permission and scope |
+|---|---|
+| Create, receivable lines, post, attachment upload/delete | `GRN_CREATE` plus owning PO/GRN BU access |
+| Detail, list, page, summary, preview, attachment read/download and history | `GRN_VIEW` plus BU access |
+| Create and post response reload | Command permission plus `GRN_VIEW` |
+
+List search matches GRN number, PO number and supplier name. Summary search also matches supplier code and source PR number for PO-status metrics. The service normalizes a status filter but does **not** validate it against active `GRN_STATUS` reference values.
+
+Pagination defaults page to `0`, size to `25`, and caps size at `100`. When no BU filter is supplied, mapper count includes all matching BUs, page content is filtered afterward, and returned `totalElements` is set to the accessible rows in the current page rather than the full accessible result set. Consumers should not treat that total as globally accurate across BUs until paging is fixed.
+
+## Summary Metric Semantics
+
+| Field | What is counted |
+|---|---|
+| `readyToReceivePoCount` | Current active POs in `ISSUED` |
+| `partiallyReceivedPoCount` | Current active POs in `PARTIALLY_RECEIVED` |
+| `fullyReceivedPoCount` | Current active POs in `FULLY_RECEIVED` |
+| `receivedTodayCount` | Active `RECEIVED` GRN headers whose `grn_date=CURRENT_DATE()` |
+| `pendingInventoryPostCount` | Active `RECEIVED` GRNs with no active GRN stock ledger |
+| `rejectedLineCount` | Active GRN lines with rejected quantity greater than zero |
+
+`rejectedLineCount` counts lines, not rejected units or GRN documents. Pending-post count can include rejected-only GRNs that cannot actually post. All metrics are filtered by accessible BU when no BU is explicitly supplied.
+
+## Number Generation
+
+GRN creation requires an effective number rule for the PO business unit, module `INVENTORY` and transaction `GOODS_RECEIPT`. The service increments its sequence through `LAST_INSERT_ID`, then composes prefix, optional year, optional month and zero-padded sequence.
+
+!!! danger "Retry discipline"
+    The API has no idempotency key. After an uncertain create response, search by PO and receipt context before retrying. Blind retries can create another GRN and consume PO pending quantity again.
+
+## Attachment And File Consistency
+
+Attachments can change only while the GRN is active, status `RECEIVED`, and no active GRN ledger exists. There is no creator/receiver ownership restriction beyond permission and BU access. Upload accepts any MIME type through `storeAny`; default maximum is **5,242,880 bytes (5 MiB)** and default local root is `/var/lib/unif-scm/uploads`.
+
+File storage is outside the database transaction. Upload stores the file before metadata insert, so database failure can leave an orphan. Delete deactivates metadata and deletes the object before commit, so a later commit failure can leave active metadata pointing to a missing file.
+
+## Error And Retry Guide
+
+| HTTP outcome | Typical causes | Recommended handling |
+|---|---|---|
+| `400 Bad Request` | Validation, non-receivable PO/line, inconsistent quantities, no accepted stock, missing/duplicate default location, invalid posted filter | Correct data or setup; do not retry unchanged |
+| `401 Unauthorized` | Missing or invalid bearer token | Reauthenticate |
+| `403 Forbidden` | Missing `GRN_CREATE`/`GRN_VIEW` or inaccessible BU | Refresh profile and verify grants |
+| `404 Not Found` | Missing PO, GRN, attachment or stored file | Refresh source data |
+| `409 Conflict` | Missing effective number rule or already-posted GRN | Resolve configuration or reload posting state |
+| `500 Internal Server Error` | Storage, stock-balance uniqueness or unexpected persistence failure | Capture context and inspect service logs before retry |
+
+## Integration Verification Matrix
+
+| Scenario | Expected verification |
+|---|---|
+| Partial receipt | GRN `RECEIVED`; PO `PARTIALLY_RECEIVED`; no stock change |
+| Final received quantity | PO `FULLY_RECEIVED` even when part of receipt is rejected |
+| Rejected-only GRN | Creation succeeds; preview warns no accepted quantity; posting fails |
+| Duplicate PO line in request | Client rejects locally; current backend lacks aggregate duplicate protection |
+| Concurrent GRN capture | Client serialization prevents over-receipt |
+| Preview with no default location | `readyToPost=false` with item warning |
+| Preview with multiple defaults | `readyToPost=false` with configuration warning |
+| Successful posting | One ledger per accepted line, balance updated and flag `Y` |
+| Repeated serial posting | `409 Conflict`; no second stock movement |
+| Posting failure on later line | Entire inventory transaction rolls back |
+| Attachment after posting | Upload and delete rejected |
+| Page across multiple BUs | Validate known total limitation before using paginator |
+| Create without `GRN_VIEW` | Transaction rolls back when response reload is forbidden |
+
+## Related Documentation
+
+- [Transaction API Index](transaction-apis.md)
+- [Purchase Order APIs](purchase-order-apis.md)
+- [Supplier Invoice APIs](supplier-invoice-apis.md)
+- [Stock On Hand APIs](stock-on-hand-apis.md)
+- [Foundation APIs](foundation-apis.md)
+- [Goods Receipts User Manual](../user-manual/receiving-inventory/goods-receipts.md)
+
 ## Verification Evidence
 
 ??? quote "Evidence sources"
@@ -699,9 +934,12 @@ Line request fields:
     | GRN permissions, validation, PO receipt updates and inventory posting | `GrnServiceImpl.java` |
     | GRN SQL and DB impact | `GrnMapper.java` |
     | GRN request/response DTOs | `dto/grn/*.java` |
+    | PO receipt status integration | `PurchaseOrderMapper.java` |
+    | Stock balance, ledger and location schema | `018_scm_inventory_foundation_manual.sql` |
+    | Attachment storage behavior and limits | `LocalFileStorageService.java`, `ScmStorageProperties.java` |
     | GRN frontend API usage | `src/api/scm/goodsReceipts.ts` |
     | GRN frontend workflow and UI permissions | `src/pages/GoodsReceiptPage.tsx`, `src/types/grn.ts` |
-    | Verified backend baseline | `UNIF_SCM_Service` / `origin/main` / `e4cd160` (verified 2026-07-10) |
+    | Verified implementation snapshot | Local `UNIF_SCM_Service` workspace (verified 2026-07-19) |
     | Active menu and role mappings | `.internal/scm/SCM_active_menu_permission_matrix.md`, `.internal/scm/SCM_active_role_permission_matrix.md`, `.internal/scm/SCM_active_role_permission_details.md` |
     
 !!! warning "Documentation rule"

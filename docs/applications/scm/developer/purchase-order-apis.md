@@ -1,19 +1,73 @@
 # Purchase Order APIs
 
+Purchase Order APIs manage supplier commitments from direct draft or approved Purchase Requisition lines through approval, controlled amendment, supplier issue and receiving handoff. The controller exposes **16 endpoints** under `/api/scm/purchasing/orders`; approval decisions and receipt posting are owned by separate shared services.
+
+!!! warning "Transaction boundary"
+    A Purchase Order records an approved commercial commitment. Creating or approving it does not receive stock, post a GRN, create a supplier invoice, make payment or send an email. Issue records the supplier-distribution event; downstream receiving and payables APIs own later operational effects.
+
+## Runtime Context
+
+| Concern | Implementation |
+|---|---|
+| Controller | `PurchaseOrderController` |
+| Service | `PurchaseOrderServiceImpl` |
+| Mapper | `PurchaseOrderMapper` |
+| Base route | `/api/scm/purchasing/orders` |
+| Transaction type | `PURCHASE_ORDER` |
+| Approval module | `SCM` |
+| Status reference type | `PO_STATUS` |
+| Numbering context | Module `PURCHASING`, transaction `PURCHASE_ORDER` |
+| Primary tables | `scm_po_header`, `scm_po_line`, `scm_po_adjustment`, `scm_po_attachment`, `scm_po_issue`, `scm_po_status_history` |
+| Upstream source | Approved `scm_pr_line` rows when creating from PR |
+| Downstream consumer | GRN processing for issued current-version POs |
+| File namespace | `purchase-orders/{poId}` |
+
+```mermaid
+flowchart TB
+    Client[SCM UI or API client] --> Controller[PurchaseOrderController]
+    Controller --> Service[PurchaseOrderServiceImpl]
+    Service --> Auth[Permission and BU authorization]
+    Service --> Masters[Supplier, item, UOM, pricing and numbering]
+    PR[Approved PR lines] --> Service
+    Service --> PO[(PO versions, lines, adjustments and history)]
+    Service --> Approval[(Approval rules, instances and tasks)]
+    Service --> Storage[Configured attachment storage]
+    ApprovalTask[Shared Approval Task APIs] --> Approval
+    ApprovalTask --> PO
+    PO --> GRN[Goods Receipt processing]
+    PO --> Invoice[Supplier invoice matching]
+```
+
+## Recommended Caller Sequence
+
+1. Load accessible business units, eligible suppliers, purchasing-enabled items and active UOMs.
+2. Create a direct PO or select approved PR lines for conversion.
+3. Inspect server-calculated prices, taxes, adjustments and totals in the returned response.
+4. Upload supporting attachments while the PO is editable.
+5. Update the complete line and adjustment set as required.
+6. Submit and inspect the returned status; a missing approval route causes immediate approval.
+7. Use shared Approval Task APIs when status is `PENDING_APPROVAL` or `AMENDMENT_PENDING_APPROVAL`.
+8. Issue only the approved current version and record recipient information.
+9. Use the issued PO in GRN processing.
+10. For a controlled change, create an amendment from the current approved version, update the amendment draft, and submit it as a new version.
+
 ## Purchase Order Permission Notes
 
 Purchase Order APIs use `PurchaseOrderController` with base path `/api/scm/purchasing/orders`.
 
 | Operation | Backend Permission | Additional Scope / UI Behavior |
 |---|---|---|
-| Create PO | `PO_CREATE` | Requires BU access. UI shows Create PO only with `PO_CREATE`. |
-| Update PO | `PO_UPDATE` | Only `DRAFT`, `AMENDMENT_DRAFT` or `PUSHBACK` POs can be edited. UI shows edit/correction actions only for those statuses. |
-| Create amendment | `PO_AMEND` | Only current-version `APPROVED` POs can be amended. UI shows amendment action when `statusCode=APPROVED` and `currentVersionFlag=Y`. |
-| Submit PO | `PO_SUBMIT` | Only `DRAFT`, `AMENDMENT_DRAFT` or `PUSHBACK` POs can be submitted or resubmitted. |
-| Issue PO | `PO_ISSUE` | Only current-version `APPROVED` POs can be issued. |
+| Create PO | `PO_CREATE`; response reload also requires `PO_VIEW` | Requires BU access. UI shows Create PO only with `PO_CREATE`. |
+| Update PO | `PO_UPDATE`; response reload also requires `PO_VIEW` | Only `DRAFT`, `AMENDMENT_DRAFT` or `PUSHBACK` POs can be edited. UI shows edit/correction actions only for those statuses. |
+| Create amendment | `PO_AMEND`; response reload also requires `PO_VIEW` | Only current-version `APPROVED` POs can be amended. UI shows amendment action when `statusCode=APPROVED` and `currentVersionFlag=Y`. |
+| Submit PO | `PO_SUBMIT`; response reload also requires `PO_VIEW` | Only `DRAFT`, `AMENDMENT_DRAFT` or `PUSHBACK` POs can be submitted or resubmitted. |
+| Issue PO | `PO_ISSUE`; response reload also requires `PO_VIEW` | Only current-version `APPROVED` POs can be issued. |
 | View/list PO | `PO_VIEW`; list is also allowed to `GRN_VIEW` or `GRN_CREATE` | Requires BU access. The shared list access supports downstream GRN screens that need issued PO lookup. |
 | Attachments | `PO_VIEW` to read/download; `PO_UPDATE` to upload/delete | Upload/delete only while PO is `DRAFT`, `AMENDMENT_DRAFT` or `PUSHBACK`. |
 | Issue and status history | `PO_VIEW` | Requires BU access to the parent PO. |
+
+!!! warning "HTTP status and response envelope"
+    The three create methods place `201` in `ApiResponse.status`, but the controller does not declare `(HttpStatus.CREATED)` and does not return `ResponseEntity`. Their actual HTTP response status is therefore `200 OK` in the current implementation. Clients should read both the HTTP status and the response envelope, and backend maintainers should align them before relying on HTTP `201`.
 
 Active menu evidence for `/purchasing/orders` maps the page to `PO_AMEND`, `PO_CREATE`, `PO_ISSUE`, `PO_SUBMIT`, `PO_UPDATE` and `PO_VIEW`. Active role evidence shows purchasing admin, buyer, manager and system admin roles carry the edit/submit/issue/amend permissions, while approval, audit, finance and invoice-facing roles may carry `PO_VIEW`.
 
@@ -899,6 +953,231 @@ From-PR line fields: `prLineId` is required. Optional `cgstRate`, `sgstRate` and
     - **Attachments:** Stores files outside the database while `scm_po_attachment` retains metadata and the object key.
     - **List visibility:** Requires PO view or downstream GRN permission and then filters records by accessible business units.
 
+## Status Ownership And Transitions
+
+PO status is coordinated by Purchase Order, Approval Task and GRN services. Clients must use those business commands rather than updating status codes directly.
+
+| Event | Owning service | Result | History action |
+|---|---|---|---|
+| Direct or from-PR creation | Purchase Order | `DRAFT` revision `0`, current version `Y` | `CREATE` |
+| Draft correction | Purchase Order | Status unchanged; active lines and adjustments replaced | `UPDATE` |
+| Standard submission with route | Purchase Order | `PENDING_APPROVAL` | `SUBMIT` or `RESUBMIT` |
+| Amendment submission with route | Purchase Order | `AMENDMENT_PENDING_APPROVAL` | `SUBMIT` or `RESUBMIT` |
+| Submission without route | Purchase Order | `APPROVED` | `SUBMIT` or `RESUBMIT` |
+| Final approval | Approval Task | `APPROVED` | `APPROVE` |
+| Pushback | Approval Task | `PUSHBACK` | `PUSHBACK` |
+| Rejection | Approval Task | `REJECTED` | `REJECT` |
+| Amendment creation | Purchase Order | New non-current `AMENDMENT_DRAFT`; source remains current | `AMENDMENT_CREATED` on source and `AMEND` on amendment |
+| Amendment approval | Purchase Order or Approval Task | Amendment becomes current; previous version becomes `AMENDED` | `AMENDED` on superseded version plus approval or submit history on amendment |
+| Supplier issue | Purchase Order | Current approved version becomes `ISSUED` | `ISSUE` |
+| Partial receipt | GRN | `PARTIALLY_RECEIVED` | `RECEIVE` |
+| Final receipt | GRN | `FULLY_RECEIVED` | `RECEIVE` |
+
+!!! note "No cancellation or direct approval route"
+    This controller has no cancel, close, delete or direct approve endpoint. Approval decisions belong to the shared Approval Task APIs. Receipt statuses are written by GRN processing.
+
+## Approval Runtime Contract
+
+```mermaid
+sequenceDiagram
+    participant B as Buyer
+    participant PO as PO Service
+    participant AR as Approval Runtime
+    participant A as Approver
+    participant AT as Approval Task Service
+
+    B->>PO: POST /{poId}/submit
+    PO->>AR: Cancel existing runtime
+    PO->>AR: Resolve effective rule and matching path
+    alt Rule, path and steps exist
+        PO->>AR: Create pending instance and tasks
+        PO-->>B: PENDING_APPROVAL or AMENDMENT_PENDING_APPROVAL
+        A->>AT: Approve, push back or reject
+        AT->>AR: Update task and instance
+        AT->>PO: Apply PO status and version switch
+    else Routing component is absent
+        PO-->>B: APPROVED and switch version when amendment
+    end
+```
+
+- Existing approval runtime is cancelled before route resolution, so every resubmission creates a fresh runtime when routing applies.
+- The first active rule effective for the PO business unit and `poDate` is evaluated.
+- Missing rule, matching path or steps means **approval is not required** and produces immediate `APPROVED`.
+- `USER` steps create one task. `ROLE` steps expand to every active user assigned to the role; no active users blocks submission. Other approver sources are rejected.
+- The shared service enforces assigned user, pending task and instance state, and completion of lower approval levels. `ANY_ONE` skips peer tasks at the same level after one approval.
+- Pushback and rejection skip remaining tasks and set the PO to `PUSHBACK` or `REJECTED`.
+- Final amendment approval performs the same current-version switch as immediate no-route approval.
+
+See [Approval APIs](approval-apis.md) for task discovery and action endpoints.
+
+## Amendment Version Contract
+
+```mermaid
+flowchart TB
+    V0[Original PO revision 0 current Y APPROVED] --> Create[Create amendment]
+    Create --> A1[Revision 1 current N AMENDMENT_DRAFT]
+    A1 --> Pending[AMENDMENT_PENDING_APPROVAL]
+    Pending -->|push back| Correct[PUSHBACK]
+    Correct --> Pending
+    Pending -->|approve| Switch[Atomic version switch]
+    Switch --> Old[Revision 0 current N AMENDED]
+    Switch --> New[Revision 1 current Y APPROVED]
+```
+
+- Only an `APPROVED` current version can be amended. An `ISSUED`, partially received or fully received PO cannot start an amendment through this API.
+- Only one open amendment is allowed for the root chain according to the current status query.
+- The amendment receives number `{rootPoNumber}-A{revision}`, current date, incremented revision, `currentVersionFlag=N` and the supplied reason.
+- Active lines and commercial adjustments are copied. Attachments and issue-history rows are **not** copied.
+- The source PO remains current and approved while the amendment is drafted or pending.
+- On approval, every version is marked non-current, the amendment is marked current, and the previously current version becomes `AMENDED`.
+- Update of an amendment uses the ordinary `PUT /{poId}` replacement contract.
+
+## PR Conversion Contract
+
+| Concern | Current behavior |
+|---|---|
+| Eligible source | Active PR lines whose line status is exactly `APPROVED` |
+| Business unit | Every selected line must belong to the supplier BU |
+| Multiple PRs | Allowed when all lines share the supplier BU |
+| `sourcePrId` | Set only when every selected line belongs to one PR; otherwise null |
+| `lines` versus `prLineIds` | Non-empty detailed `lines` takes precedence |
+| Duplicate IDs | Plain `prLineIds` are silently de-duplicated; duplicate detailed lines are rejected |
+| PO quantity and dates | Copied from PR lines; partial quantity conversion is not supported |
+| Pricing | Effective supplier-item price wins; PR estimated unit price is fallback |
+| Taxes | Detailed line rates are used; ID-only selection defaults all tax rates to zero |
+| Source update | Selected PR lines become `CONVERTED_TO_PO`; PR header follows when no open active lines remain |
+| PR audit | Conversion currently writes no PR status-history row |
+
+!!! danger "Concurrent conversion"
+    Eligibility is checked before conversion updates and there is no optimistic version or conditional status update. Two concurrent conversions can both read the same approved PR line before either marks it converted. Clients must serialize conversion and the backend should eventually add a locking or compare-and-set safeguard.
+
+## Pricing, Tax And Adjustment Semantics
+
+### Price precedence
+
+| Creation mode | First choice | Fallback | Final fallback |
+|---|---|---|---|
+| Direct PO | Request `unitPrice` | Effective supplier-item offered price | Zero |
+| From PR | Effective supplier-item offered price | PR estimated unit price | Zero |
+
+Supplier pricing must match supplier, item and purchase UOM, be active and effective on `poDate`. Preferred mapping sorts first, followed by latest effective date and identifier.
+
+### Calculation formulas
+
+```text
+lineAmount = quantity * unitPrice
+lineTax = lineAmount * taxRate / 100
+lineTotal = lineAmount + CGST + SGST + IGST
+
+chargeBase = sum(CHARGE adjustment amounts)
+discountBase = sum(DISCOUNT adjustment amounts)
+taxableAmount = sum(lineAmount) + chargeBase - discountBase
+headerTax = sum(line taxes) + charge taxes - discount taxes
+totalAmount = taxableAmount + header CGST + header SGST + header IGST
+```
+
+- Taxable adjustments calculate tax on their own amount. Non-taxable adjustments force all three rates to zero.
+- `chargeAmount` and `discountAmount` in the response exclude adjustment tax.
+- A positive legacy `chargeAmount` becomes one non-taxable `CHARGE` / `OTHER` row only when `adjustments` is empty. When adjustment rows are supplied, the legacy field is ignored.
+- Adjustment amount must be greater than zero even though DTO validation permits zero.
+- The service does not enforce a maximum tax rate, mutual exclusion between CGST/SGST and IGST, currency precision or explicit rounding.
+- Currency is trimmed and uppercased. Direct and from-PR creation default blank currency to `INR`; the service does not validate a currency reference or use BU default currency.
+- Required date is optional and not validated against `poDate` or current date.
+- UOM must be active, but the service does not validate that it is the item primary UOM or configured alternate UOM.
+
+!!! warning "Update is full replacement"
+    `PUT /{poId}` deactivates all active lines and adjustments and inserts the submitted sets. Omitted rows do not remain active, and replacement lines receive new identifiers. Business unit cannot change, but supplier may change to another eligible supplier in the same BU.
+
+## Supplier Issue Semantics
+
+Issue is an auditable manual distribution event, not a delivery engine.
+
+- Only the `APPROVED` current version can be issued.
+- `issueDate` defaults to the current date and has no past/future validation.
+- Recipient name and remarks are optional; recipient email is optional but validated when supplied.
+- `pdfAttachedFlag` is normalized to `Y` only for case-insensitive `Y`; all other values become `N`. The service does not verify that a PDF attachment exists.
+- `deliveryStatusCode` is always stored as `MANUAL`. No email, PDF generation, webhook or supplier acknowledgement is performed.
+- Issue number is calculated as current maximum plus one for the PO. After insertion, PO status becomes `ISSUED`.
+- Issue history is returned in descending issue-number order.
+
+## Authorization And Query Semantics
+
+| Operation | Permission and scope |
+|---|---|
+| Detail, attachments, issue/status history | `PO_VIEW` plus parent BU access |
+| List, page and issued trend | Any of `PO_VIEW`, `GRN_VIEW`, `GRN_CREATE`, then BU filtering |
+| Create/update/amend/submit/issue | Command permission plus BU access; response reload additionally requires `PO_VIEW` |
+| Attachment change | `PO_UPDATE`, BU access and editable status; no creator/owner restriction |
+
+List filters accept BU, supplier, active `PO_STATUS` and search text. Search matches PO number, supplier code/name and source PR number. Page defaults to `0` and size `25`, caps size at `100`, and computes visible totals in memory when BU is omitted.
+
+Issued trend defaults to five months and clamps the range to one through twelve. It groups issued PO total amount by issue month, returns zero-value months, applies supplier/search filters, and filters inaccessible BUs in service when no BU is selected.
+
+## Number Generation
+
+Direct and from-PR creation require an effective number rule for the BU, module `PURCHASING` and transaction `PURCHASE_ORDER`. The sequence is incremented through `LAST_INSERT_ID`, then composed from prefix, optional year, optional month and zero-padded sequence. Amendments derive their number from the root PO and do not consume the document-number sequence.
+
+!!! danger "Retry discipline"
+    The API has no idempotency key. After an uncertain create response, search before retrying. Blind retries can create duplicate POs even though generated PO numbers remain unique.
+
+## Transaction And Storage Consistency
+
+| Operation | Transactional database work | External or concurrency concern |
+|---|---|---|
+| Create | Number sequence, header, lines, adjustments and history | No idempotency key |
+| From PR | PO creation plus PR line/header conversion | Concurrent conversion can duplicate source usage |
+| Update | Header and full child replacement | No optimistic-lock version; last committed replacement can win |
+| Create amendment | Copy version, children and history | Open-amendment check is not protected by explicit locking |
+| Submit | Runtime cancellation/creation, status, version switch and history | Missing route auto-approves |
+| Issue | Issue row, status and history | `MAX + 1` issue numbering and status check are not explicitly locked |
+| Upload attachment | File store followed by metadata insert | Database failure can leave orphan file |
+| Delete attachment | Metadata deactivation followed by file deletion before commit | Commit failure can leave active metadata for a deleted file |
+
+Attachments use `storeAny`, accepting any MIME type within configured size. Default maximum is **5,242,880 bytes (5 MiB)** and default local root is `/var/lib/unif-scm/uploads`; deployments can override both.
+
+## Status History Contract
+
+PO status history is returned newest first. Expected action codes include `CREATE`, `UPDATE`, `SUBMIT`, `RESUBMIT`, `APPROVE`, `PUSHBACK`, `REJECT`, `AMENDMENT_CREATED`, `AMEND`, `AMENDED`, `ISSUE` and downstream `RECEIVE`. Approval-task history remains the source for level-by-level approver actions.
+
+## Error And Retry Guide
+
+| HTTP outcome | Typical causes | Recommended handling |
+|---|---|---|
+| `400 Bad Request` | Bean validation, invalid status, ineligible supplier/item/UOM, invalid adjustment, unsupported approver source or invalid lifecycle action | Correct input or configuration; do not retry unchanged |
+| `401 Unauthorized` | Missing or invalid bearer token | Reauthenticate |
+| `403 Forbidden` | Missing permission or inaccessible BU | Refresh security profile and verify role grants |
+| `404 Not Found` | Missing PO, supplier, item, UOM, attachment or stored file | Refresh source data |
+| `409 Conflict` | Missing effective number rule or approval task state conflict | Resolve configuration or reload workflow state |
+| `500 Internal Server Error` | Storage or unexpected persistence failure | Capture request context and inspect service logs before retry |
+
+## Integration Verification Matrix
+
+| Scenario | Expected verification |
+|---|---|
+| Direct create with explicit price | Request price wins supplier mapping; totals match formulas |
+| Direct create with null price | Effective supplier mapping used, otherwise zero |
+| From-PR detailed conversion | Tax rates persist and selected PR lines convert |
+| Multi-PR conversion | PO `sourcePrId` is null; every source line converts |
+| Create response without `PO_VIEW` | Transaction rolls back when response reload is forbidden |
+| Submit with approval route | Correct standard or amendment pending status and tasks |
+| Submit without route | Immediate approval; amendment version switch occurs |
+| Amendment creation | Lines and adjustments copied; files/issues not copied |
+| Final amendment approval | New version current and old version `AMENDED` |
+| Issue without actual PDF | Flag is metadata only; no file verification or delivery occurs |
+| PO list with GRN permission only | List/page/trend allowed, but PO detail endpoint still requires `PO_VIEW` |
+| Partial and final GRN | PO becomes `PARTIALLY_RECEIVED`, then `FULLY_RECEIVED` |
+| Concurrent edit/conversion/issue | Client serialization required because no optimistic version check |
+
+## Related Documentation
+
+- [Transaction API Index](transaction-apis.md)
+- [Purchase Requisition APIs](purchase-requisition-apis.md)
+- [Approval APIs](approval-apis.md)
+- [Goods Receipt Note APIs](goods-receipt-note-apis.md)
+- [Supplier Invoice APIs](supplier-invoice-apis.md)
+- [Master Data APIs](master-data-apis.md)
+- [Purchase Orders User Manual](../user-manual/purchasing/purchase-orders.md)
+
 ## Verification Evidence
 
 ??? quote "Evidence sources"
@@ -909,9 +1188,12 @@ From-PR line fields: `prLineId` is required. Optional `cgstRate`, `sgstRate` and
     | PO permissions, validation, workflow and approval integration | `PurchaseOrderServiceImpl.java` |
     | PO SQL and DB impact | `PurchaseOrderMapper.java` |
     | PO request/response DTOs | `dto/purchasing/*PurchaseOrder*.java`, `SubmitPurchaseOrderRequest.java`, `IssuePurchaseOrderRequest.java` |
+    | Shared approval actions and amendment version switch | `ApprovalTaskServiceImpl.java` |
+    | Downstream receipt statuses and history | `GrnServiceImpl.java`, `GrnMapper.java` |
+    | Attachment storage behavior and limits | `LocalFileStorageService.java`, `ScmStorageProperties.java` |
     | PO frontend API usage | `src/api/scm/purchaseOrders.ts` |
     | PO frontend workflow and UI permissions | `src/pages/PurchaseOrderPage.tsx`, `src/types/purchaseOrder.ts` |
-    | Verified backend baseline | `UNIF_SCM_Service` / `origin/main` / `e4cd160` (verified 2026-07-10) |
+    | Verified implementation snapshot | Local `UNIF_SCM_Service` workspace (verified 2026-07-19) |
     | Active menu and role mappings | `.internal/scm/SCM_active_menu_permission_matrix.md`, `.internal/scm/SCM_active_role_permission_matrix.md`, `.internal/scm/SCM_active_role_permission_details.md` |
     
 !!! warning "Documentation rule"

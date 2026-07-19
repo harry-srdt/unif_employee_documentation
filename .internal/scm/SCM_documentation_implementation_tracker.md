@@ -270,6 +270,10 @@ Use this area for short findings while exploring SCM. Move stable findings into 
 
 | 2026-07-18 | SCM Purchase Requisition APIs saturated into an implementation-grounded reference covering all 12 endpoints, runtime boundaries, caller sequence, status ownership, shared approval routing, exact authorization scope, validation and calculation nuances, numbering, transaction and attachment consistency, history limitations, retry guidance and integration verification. | `docs/applications/scm/developer/purchase-requisition-apis.md` |
 
+| 2026-07-19 | SCM Purchase Order APIs saturated into an implementation-grounded reference covering all 16 endpoints, runtime boundaries, caller sequence, HTTP and permission nuances, status ownership, approval routing, amendment version chains, PR conversion, pricing and tax formulas, manual issue semantics, GRN handoff, transaction consistency, concurrency risks, retry guidance and integration verification. | `docs/applications/scm/developer/purchase-order-apis.md` |
+
+| 2026-07-19 | SCM Goods Receipt Note APIs saturated into an implementation-grounded reference covering all 13 endpoints, runtime boundaries, HTTP nuance, quantity consumption, rejected-unit PO effects, duplicate and concurrent receipt risks, posting readiness, default-location resolution, weighted-average valuation, derived fields, cross-BU paging limitation, summary semantics, attachment consistency, errors and integration verification. | `docs/applications/scm/developer/goods-receipt-note-apis.md` |
+
 ## Open Questions
 
 | Question | Status | Resolution |
