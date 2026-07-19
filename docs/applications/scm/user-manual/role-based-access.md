@@ -320,6 +320,85 @@ Limits assigned decisions by transaction, amount, criteria and workflow stage.
 
 A role can therefore be correct while a required record remains unavailable because the user's scope does not include it.
 
+## Assign Business Units To A User
+
+Business-unit assignment is performed from **Foundation → Security**, not from the **Business Units** master.
+
+| Page | Purpose |
+|---|---|
+| **Foundation → Business Units** | Create, update, activate or deactivate business-unit master records. |
+| **Foundation → Security** | Assign roles and organisational scope, including business units, to an SCM user. |
+| **Foundation → Employee Directory** | Find an employee and review current SCM access; it does not provide the business-unit assignment command. |
+
+!!! important "Administrator permission required"
+    The administrator needs `SECURITY_USER_READ` to see the user and `SECURITY_ACCESS_MANAGE` to see and use the **BU access** action. Having `BUSINESS_UNIT_MANAGE` alone permits maintenance of the Business Units master; it does not permit assigning a business unit to a user.
+
+### Before You Assign
+
+Confirm that:
+
+1. the employee has been enabled as an active SCM user;
+2. every required business unit is active in **Foundation → Business Units**;
+3. the user's functional role has already been identified and approved; and
+4. any required warehouse or department restrictions are known.
+
+Business-unit scope and functional roles solve different parts of access. Assigning a business unit does not grant page or action permissions, and assigning a role does not automatically grant access to every business unit.
+
+### Assignment Procedure
+
+1. Open **Foundation → Security**.
+2. Select the **Users** tab.
+3. Search for the employee by user name or employee/person number.
+4. In the employee row, select the building icon labelled **BU access**.
+5. In the **Assign Business Units** drawer, choose the approved **Access Type**:
+   - **Read** for read-only scope;
+   - **Write** for create and update scope;
+   - **Approve** for approval/action scope; or
+   - **Admin** for administrative scope.
+6. Select every business unit the user must retain or receive.
+7. Select **Assign**.
+8. Wait for the confirmation message **Business Unit access assigned**.
+
+!!! warning "Saving replaces the selected access set"
+    The drawer opens with the user's current assignments selected. When **Assign** is used, SCM keeps the selected business units for that access type and deactivates assignments of that type that were left unselected. Review the complete selection before saving; do not select only the newly requested unit if existing units must remain.
+
+The current screen requires at least one business unit. To remove all scope or perform an exceptional cleanup, use the approved security-administration process rather than leaving the checklist empty.
+
+### Assign Related Scope Separately
+
+The user-row actions are intentionally separate:
+
+| Action | What It Controls |
+|---|---|
+| **Assign roles** | Functional permission bundles. |
+| **BU access** | Business-unit data scope. |
+| **Warehouse access** | Store and inventory scope within authorised operations. |
+| **Department access** | Department-level request and operational scope. |
+| **Approval authority** | Transaction, amount and organisational approval authority. |
+
+For example, a Store Operator may need the correct role, Business Unit North and Warehouse WH-02. Business-unit assignment by itself does not make WH-02 selectable.
+
+### Verify The Assignment
+
+1. Remain on **Security → Users** and confirm the row's **Data Access** count shows the expected number of business units.
+2. Open the **Access View** tab to review the user's business-unit, warehouse and department scope together.
+3. Use **Effective permissions** on the user row to confirm the required functional permission is also present.
+4. Ask the user to sign out and sign in again.
+5. Confirm that the intended page and action are available.
+6. Confirm that only approved business units and related records appear in filters and lookups.
+
+### If The Business Unit Is Still Missing
+
+| Symptom | Check |
+|---|---|
+| User is not listed on Security → Users | Enable or onboard the employee as an SCM user first. |
+| **BU access** icon is absent | The administrator lacks `SECURITY_ACCESS_MANAGE`. |
+| Required unit is absent from the drawer | The business unit is inactive or has not been created in the Business Units master. |
+| Business unit is assigned but page is missing | Assign the correct role and verify its menu and view permission. |
+| Page opens but create, submit or approve is unavailable | Verify the exact action permission, document status and approval assignment. Access Type alone does not replace these controls. |
+| Warehouse or department records are missing | Assign the required warehouse or department scope separately and confirm those records belong to the selected business unit. |
+| User still sees old access | Sign out and sign in again, then repeat the effective-access and scope checks. |
+
 ## Diagnose An Access Problem
 
 | What You Observe | Most Likely Layer | What To Check |

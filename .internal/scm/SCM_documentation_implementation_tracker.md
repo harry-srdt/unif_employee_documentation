@@ -274,6 +274,8 @@ Use this area for short findings while exploring SCM. Move stable findings into 
 
 | 2026-07-19 | SCM Goods Receipt Note APIs saturated into an implementation-grounded reference covering all 13 endpoints, runtime boundaries, HTTP nuance, quantity consumption, rejected-unit PO effects, duplicate and concurrent receipt risks, posting readiness, default-location resolution, weighted-average valuation, derived fields, cross-BU paging limitation, summary semantics, attachment consistency, errors and integration verification. | `docs/applications/scm/developer/goods-receipt-note-apis.md` |
 
+| 2026-07-19 | SCM Role-Based Access expanded with the exact Security-page procedure for assigning business-unit scope to a user, permission prerequisites, access-type guidance, replacement semantics, related scope actions, verification and troubleshooting; Navigation Guide now distinguishes Business Units master maintenance from user assignment. | `docs/applications/scm/user-manual/role-based-access.md`, `docs/applications/scm/user-manual/navigation-guide.md` |
+
 ## Open Questions
 
 | Question | Status | Resolution |

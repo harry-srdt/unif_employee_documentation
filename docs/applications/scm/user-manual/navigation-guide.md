@@ -210,7 +210,7 @@ Inventory Setup is under Foundation because it defines the inventory structure u
 
 | Screen | Use It For |
 |---|---|
-| **Security** | Maintain SCM users, roles, permissions and organisational scope. |
+| **Security** | Maintain SCM users, roles, permissions and organisational scope. Use **Users → BU access** to assign business units to a user; the Business Units master only maintains the units themselves. |
 | **Employee Directory** | Find employees used in user, custodian and responsibility assignment. |
 | **Approval Workflow** | Configure approval rules, criteria and stages. |
 | **Approval Transaction Registry** | Register supported transaction types with the approval framework. |
