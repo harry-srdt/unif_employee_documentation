@@ -1,0 +1,224 @@
+site_name: UNIF Employee Documentation
+site_description: Technical, functional, deployment and operational documentation for UNIF Employee application stack
+site_author: SRDT Pvt. Ltd.
+copyright: Powered by SRDT Pvt. Ltd.
+
+theme:
+  name: material
+  language: en
+  logo: assets/images/logo1.png
+
+  features:
+    - navigation.tabs
+    - navigation.path
+    - navigation.top
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+
+    - scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - tables
+  - attr_list
+  - md_in_html
+  - def_list
+  - footnotes
+
+  - pymdownx.details
+
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+  - pymdownx.highlight:
+      anchor_linenums: true
+
+  - pymdownx.inlinehilite
+
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search
+
+extra_css:
+  - assets/stylesheets/extra.css
+
+extra_javascript:
+  - assets/javascripts/mermaid.min.js
+  - assets/javascripts/mermaid-init.js
+
+extra:
+  generator: false
+
+nav:
+  - Home:
+      - Welcome: index.md
+      - Application Stack: architecture/application-stack.md
+      - Audience Guide: audience-guide.md
+      - Documentation Roadmap: roadmap.md
+
+  - Platform Architecture:
+      - Overview: architecture/overview.md
+      - Application Stack: architecture/application-stack.md
+      - Microservices: architecture/microservices.md
+      - Frontend Applications: architecture/frontend-applications.md
+      - Authentication Flow: architecture/auth-flow.md
+      - Gateway Routing: architecture/gateway-routing.md
+      - Discovery and Registry: architecture/discovery.md
+      - Deployment Topology: architecture/deployment-topology.md
+
+  - Platform Services:
+      - Overview: services/platform-overview.md
+      - Authorization Server: services/authorization-server.md
+      - API Gateway: services/api-gateway.md
+      - Discovery Server: services/discovery-server.md
+
+  - Applications:
+      - Document Management System (DMS):
+          - Overview: applications/dms/overview.md
+          - User Manual:
+              - Overview: applications/dms/user-manual/index.md
+              - Getting Started: applications/dms/user-manual/getting-started.md
+              - Document Upload: applications/dms/user-manual/document-upload.md
+              - Approval Workflow: applications/dms/user-manual/approval-workflow.md
+          - Developer Guide:
+              - Architecture: applications/dms/developer/architecture.md
+              - Frontend: applications/dms/developer/frontend.md
+              - Backend Services:
+                  - DMS Service V1: applications/dms/developer/services/dms-service-v1.md
+                  - DMS Approval Service: applications/dms/developer/services/dms-approval-service.md
+                  - DMS HCM Integrator: applications/dms/developer/services/dms-hcm-integrator.md
+              - APIs: applications/dms/developer/apis.md
+              - Database: applications/dms/developer/database.md
+              - Configuration and Troubleshooting: applications/dms/developer/configuration.md
+      - Grievance Redressal System:
+          - Overview: applications/grievance-redressal/overview.md
+          - User Manual: applications/grievance-redressal/user-manual/index.md
+          - Developer Guide: applications/grievance-redressal/developer/index.md
+      - Ramswaroop Experience Admin:
+          - Overview: applications/ramswaroop-experience-admin/overview.md
+          - User Manual: applications/ramswaroop-experience-admin/user-manual/index.md
+          - Developer Guide: applications/ramswaroop-experience-admin/developer/index.md
+      - Assessment Admin:
+          - Overview: applications/assessment-admin/overview.md
+          - User Manual: applications/assessment-admin/user-manual/index.md
+          - Developer Guide: applications/assessment-admin/developer/index.md
+      - Supply Chain Management (SCM):
+          - Overview: applications/scm/overview.md
+          - User Manual:
+              - Overview: applications/scm/user-manual/index.md
+              - Getting Started: applications/scm/user-manual/getting-started.md
+              - Key Workflows: applications/scm/user-manual/key-workflows.md
+              - Role-Based Access: applications/scm/user-manual/role-based-access.md
+              - Navigation Guide: applications/scm/user-manual/navigation-guide.md
+              - Purchasing:
+                  - Purchase Requisitions: applications/scm/user-manual/purchasing/purchase-requisitions.md
+                  - Purchase Orders: applications/scm/user-manual/purchasing/purchase-orders.md
+              - Receiving and Inventory:
+                  - Goods Receipts: applications/scm/user-manual/receiving-inventory/goods-receipts.md
+                  - Stock Requests: applications/scm/user-manual/receiving-inventory/stock-requests.md
+                  - Stock Request Fulfillment: applications/scm/user-manual/receiving-inventory/stock-request-fulfillment.md
+                  - Stock Transfers: applications/scm/user-manual/receiving-inventory/stock-transfers.md
+                  - Stock Adjustments: applications/scm/user-manual/receiving-inventory/stock-adjustments.md
+                  - Physical Stock Count: applications/scm/user-manual/receiving-inventory/physical-stock-count.md
+                  - Stock On Hand: applications/scm/user-manual/receiving-inventory/stock-on-hand.md
+                  - Issue History: applications/scm/user-manual/receiving-inventory/issue-history.md
+              - Asset Management:
+                  - Overview: applications/scm/user-manual/asset-management/index.md
+              - Payables:
+                  - Supplier Invoices: applications/scm/user-manual/payables/supplier-invoices.md
+              - Approvals:
+                  - My Approvals: applications/scm/user-manual/approvals/my-approvals.md
+              - Troubleshooting and FAQs: applications/scm/user-manual/troubleshooting-faqs.md
+          - Developer Guide:
+              - Overview: applications/scm/developer/index.md
+              - Architecture: applications/scm/developer/architecture.md
+              - Roles and Permissions: applications/scm/developer/roles-and-permissions.md
+              - API Reference:
+                  - Overview: applications/scm/developer/transaction-apis.md
+                  - Security and Access:
+                      - Security APIs: applications/scm/developer/security-apis.md
+                  - Foundation and Setup:
+                      - Foundation APIs: applications/scm/developer/foundation-apis.md
+                  - Master Data:
+                      - Master Data APIs: applications/scm/developer/master-data-apis.md
+                  - Purchasing:
+                      - Purchase Requisition APIs: applications/scm/developer/purchase-requisition-apis.md
+                      - Purchase Order APIs: applications/scm/developer/purchase-order-apis.md
+                  - Receiving:
+                      - Goods Receipt Note APIs: applications/scm/developer/goods-receipt-note-apis.md
+                  - Inventory:
+                      - Stock Request APIs: applications/scm/developer/stock-request-apis.md
+                      - Stock Transfer APIs: applications/scm/developer/stock-transfer-apis.md
+                      - Stock Adjustment APIs: applications/scm/developer/stock-adjustment-apis.md
+                      - Physical Count APIs: applications/scm/developer/physical-count-apis.md
+                      - Stock On Hand APIs: applications/scm/developer/stock-on-hand-apis.md
+                      - Issue History APIs: applications/scm/developer/issue-history-apis.md
+                  - Asset Management:
+                      - Asset Management APIs: applications/scm/developer/asset-management-apis.md
+                  - Payables:
+                      - Supplier Invoice APIs: applications/scm/developer/supplier-invoice-apis.md
+                  - Approvals:
+                      - Approval APIs: applications/scm/developer/approval-apis.md
+              - Frontend: applications/scm/developer/frontend.md
+              - Backend Services:
+                  - UNIF SCM Service: applications/scm/developer/services/unif-scm-service.md
+              - Configuration: applications/scm/developer/configuration.md
+      - Human Resource Management System (HRMS):
+          - Overview: applications/hrms/overview.md
+          - User Manual: applications/hrms/user-manual/index.md
+          - Developer Guide: applications/hrms/developer/index.md
+
+  - Frontend Engineering:
+      - Application Catalog: frontend/application-catalog.md
+      - Routing Standards: frontend/routing-standards.md
+      - API Client Standards: frontend/api-client-standards.md
+      - State Management: frontend/state-management.md
+      - UI Guidelines: frontend/ui-guidelines.md
+
+  - Backend Engineering:
+      - Service Catalog: services/service-catalog.md
+      - Service Template: services/service-template.md
+      - API Standards: standards/api-standards.md
+      - Java Coding Standards: standards/java-coding-standards.md
+      - Logging Standards: standards/logging-standards.md
+      - Error Handling: standards/error-handling.md
+      - MySQL Standards: database/mysql-standards.md
+      - Migration Guidelines: database/migration-guidelines.md
+
+  - DevOps:
+      - Local Setup: devops/local-setup.md
+      - Deployment: devops/ubuntu-deployment.md
+      - Nginx: devops/nginx.md
+      - Systemd: devops/systemd.md
+      - Environment Configuration: devops/environment-configuration.md
+
+  - Runbooks:
+      - Service Not Starting: runbooks/service-not-starting.md
+      - Gateway 404: runbooks/gateway-404.md
+      - OAuth Token Issues: runbooks/oauth-token-issues.md
+      - Redis Down: runbooks/redis-down.md

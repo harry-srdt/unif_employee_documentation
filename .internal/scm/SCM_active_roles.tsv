@@ -1,0 +1,25 @@
+ASSET_CUSTODIAN	Asset Custodian	Can rase asset request	N	Y
+SCM_APPROVER	Approver	Approve assigned workflow transactions.	Y	Y
+SCM_AUDITOR	Auditor	Read-only audit/report access.	Y	Y
+SCM_BUSINESS_UNIT_ADMIN	Business Unit Admin	Manage BU setup and BU user access.	Y	Y
+SCM_DEPARTMENT_USER	Department User	Raise stock requests/PRs.	Y	Y
+SCM_FINANCE_USER	Finance User	Approve/update payment status.	Y	Y
+SCM_INVENTORY_AUDITOR	Inventory Auditor	Read-only inventory operational and setup visibility.	Y	Y
+SCM_INVENTORY_SETUP_ADMIN	Inventory Setup Admin	Manage inventory setup only: warehouses, sub-inventories, locators, rooms and item locations.	Y	Y
+SCM_INVOICE_APPROVER	Supplier Invoice Approver	Approve supplier invoices assigned through approval workflow without invoice creation or payment update access.	Y	Y
+SCM_INVOICE_USER	Invoice User	Create supplier invoices.	Y	Y
+SCM_ITEM_ADMIN	Item Master Admin	Manage items, UOM, categories.	Y	Y
+SCM_PAYABLES_AUDITOR	Payables Auditor	Read-only supplier invoice and payment visibility.	Y	Y
+SCM_PO_APPROVER	Purchase Order Approver	Approve purchase orders assigned through approval workflow without purchasing operations access.	Y	Y
+SCM_PR_APPROVER	Purchase Requisition Approver	Approve purchase requisitions assigned through approval workflow without purchasing operations access.	Y	Y
+SCM_PURCHASING_ADMIN	Purchasing Admin	Controlled purchasing administration role. Prefer SCM_PURCHASING_BUYER or SCM_PURCHASING_MANAGER for normal users.	Y	Y
+SCM_PURCHASING_AUDITOR	Purchasing Auditor	Read-only purchasing visibility for purchase requisitions, suppliers and purchase orders.	Y	Y
+SCM_PURCHASING_BUYER	Purchasing Buyer	Create purchase requisitions and convert approved demand into purchase orders.	Y	Y
+SCM_PURCHASING_MANAGER	Purchasing Manager	Manage purchase order lifecycle including submit, amend and issue to supplier.	Y	Y
+SCM_REFERENCE_ADMIN	Reference Data Admin	Manage reference values.	Y	Y
+SCM_STORE_MANAGER	Store Manager	Receive, issue, transfer, adjust inventory.	Y	Y
+SCM_STORE_OPERATOR	Store Operator	Perform day-to-day inventory receipt, issue, transfer and stock visibility operations.	Y	Y
+SCM_SUPPLIER_ADMIN	Supplier Master Admin	Manage suppliers.	Y	Y
+SCM_SYSTEM_ADMIN	SCM System Admin	Full SCM configuration control.	Y	Y
+SCM_TAX_ADMIN	GST/Charges Admin	Manage GST and charge configuration.	Y	Y
+SCM_WORKFLOW_ADMIN	Workflow Admin	Manage workflow configuration.	Y	Y
